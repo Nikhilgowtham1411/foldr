@@ -87,7 +87,7 @@ object Backends {
         val k = Paths.kind(path)
         if (k == null || Build.VERSION.SDK_INT < 30) return LocalFs
         ShizukuHub.fs()?.let { return it }
-        return Saf.fs(k)
+        return Saf.fsFor(path)
     }
 
     fun volumes(ctx: Context): List<Pair<String, String>> {

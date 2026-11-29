@@ -401,7 +401,9 @@ private fun Modifier.combinedClickableCompat(onClick: () -> Unit): Modifier =
 @Composable
 private fun AccessCard(path: String, onGrantSaf: (String) -> Unit, onShizuku: () -> Unit) {
     val ctx = LocalContext.current
-    val kind = Paths.kind(path) ?: "data"
+    val parts = path.removePrefix(Paths.ROOT + "/").split('/')
+    val pkg = if (parts.size >= 3) parts[2] else null
+    val grantRel = parts.take(3).joinToString("/")
     val tick by ShizukuHub.status.collectAsState()
     val installed = remember(tick) {
         try {
@@ -419,38 +421,33 @@ private fun AccessCard(path: String, onGrantSaf: (String) -> Unit, onShizuku: ()
         !granted -> "Allow Shizuku"
         else -> "Connecting…"
     }
-    val safOk = Build.VERSION.SDK_INT in 30..32
     Column(
         Modifier.fillMaxSize().padding(28.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Android/$kind is locked", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "${pkg ?: "This folder"} is locked",
+            style = MaterialTheme.typography.titleLarge,
+            textAlign = TextAlign.Center,
+        )
         Spacer(Modifier.height(8.dp))
         Text(
-            if (safOk) {
-                "Give Foldr access once and it can browse, copy, move and delete here."
-            } else {
-                "Android ${Build.VERSION.RELEASE} blocks apps from this folder. Foldr uses Shizuku to get in."
-            },
+            "Give Foldr access to this app's folder once. In the picker, tap 'Use this folder', then Allow.",
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(20.dp))
-        if (safOk) {
-            Button(onClick = { onGrantSaf(kind) }, modifier = Modifier.fillMaxWidth()) { Text("Grant access") }
-            Spacer(Modifier.height(10.dp))
-            OutlinedButton(onClick = onShizuku, modifier = Modifier.fillMaxWidth()) { Text("Or use Shizuku: $label") }
-        } else {
-            Button(onClick = onShizuku, modifier = Modifier.fillMaxWidth()) { Text(label) }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Start Shizuku once with Wireless debugging (Developer options). After that this folder opens here.",
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Button(onClick = { onGrantSaf(grantRel) }, modifier = Modifier.fillMaxWidth()) { Text("Grant access") }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(onClick = onShizuku, modifier = Modifier.fillMaxWidth()) { Text("Shizuku: $label") }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "If 'Use this folder' is greyed out on your phone, Shizuku opens every app folder at once (start it with Wireless debugging).",
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

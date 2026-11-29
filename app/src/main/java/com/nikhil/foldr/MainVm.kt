@@ -52,7 +52,8 @@ class MainVm(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             ShizukuHub.status.drop(1).collect {
-                if (needsAccess) refresh()
+                val p = path
+                if (p != null && Paths.kind(p) != null) refresh()
             }
         }
     }
@@ -89,14 +90,23 @@ class MainVm(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.Main) {
                 if (path == p) {
                     val locked = list == null && Paths.kind(p) != null && Build.VERSION.SDK_INT >= 30
-                    needsAccess = locked
+                    val isRoot = p == Paths.ROOT + "/Android/data" || p == Paths.ROOT + "/Android/obb"
+                    // Android hides other apps' folders: show installed apps so each can be opened/granted
+                    val shown = if (locked && isRoot) installedApps(p) else list
+                    needsAccess = locked && !isRoot
                     if (list == null && !locked) message = "Can't read this folder"
-                    entries = list ?: emptyList()
+                    entries = shown ?: emptyList()
                     loading = false
                 }
             }
         }
     }
+
+    private fun installedApps(root: String): List<FsEntry> =
+        getApplication<Application>().packageManager.getInstalledPackages(0)
+            .map { it.packageName }
+            .sorted()
+            .map { FsEntry("$root/$it", it, true, 0L, 0L) }
 
     fun sorted(): List<FsEntry> {
         val l = if (showHidden) entries else entries.filter { !it.hidden }

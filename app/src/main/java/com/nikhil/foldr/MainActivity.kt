@@ -27,20 +27,20 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     private val vm: MainVm by viewModels()
     private var allFiles by mutableStateOf(false)
-    private var safKind: String? = null
+    private var safRel: String? = null
 
     private val safLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        val kind = safKind
-        if (uri != null && kind != null) {
-            if (Saf.isValid(kind, uri)) {
+        val rel = safRel
+        if (uri != null && rel != null) {
+            if (Saf.isValid(rel, uri)) {
                 contentResolver.takePersistableUriPermission(
                     uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
                 )
-                Saf.save(kind, uri)
+                Saf.save(rel, uri)
                 vm.refresh()
             } else {
-                vm.message = "Pick the Android/$kind folder itself, then tap 'Use this folder'"
+                vm.message = "Android didn't allow that folder. Open $rel in the picker and tap 'Use this folder', or use Shizuku."
             }
         }
     }
@@ -100,9 +100,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun grantSaf(kind: String) {
-        safKind = kind
-        safLauncher.launch(Saf.initialUri(kind))
+    private fun grantSaf(rel: String) {
+        safRel = rel
+        safLauncher.launch(Saf.initialUri(rel))
     }
 
     private fun shizukuAction() {

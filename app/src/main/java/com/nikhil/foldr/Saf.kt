@@ -11,7 +11,10 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 
-/** Storage Access Framework grants for Android/data and Android/obb (works on Android 11-12). */
+/**
+ * Storage Access Framework grants. Each grant is a folder like "Android/data" (Android 11-12)
+ * or "Android/data/<package>" (works on many Android 13+ devices).
+ */
 object Saf {
     const val AUTH = "com.android.externalstorage.documents"
     private lateinit var app: Application
@@ -20,30 +23,41 @@ object Saf {
         app = a
     }
 
-    private fun prefs() = app.getSharedPreferences("saf", Context.MODE_PRIVATE)
+    private fun prefs() = app.getSharedPreferences("saf2", Context.MODE_PRIVATE)
 
-    fun treeUri(kind: String): Uri? {
-        val s = prefs().getString(kind, null) ?: return null
-        val u = Uri.parse(s)
-        val ok = app.contentResolver.persistedUriPermissions.any {
-            it.uri == u && it.isReadPermission && it.isWritePermission
+    private fun grants(): Map<String, Uri> {
+        val persisted = app.contentResolver.persistedUriPermissions
+            .filter { it.isReadPermission && it.isWritePermission }
+            .map { it.uri }
+        val out = HashMap<String, Uri>()
+        for ((k, v) in prefs().all) {
+            val u = Uri.parse(v as? String ?: continue)
+            if (u in persisted) out[k] = u
         }
-        return if (ok) u else null
+        return out
     }
 
-    fun save(kind: String, uri: Uri) {
-        prefs().edit().putString(kind, uri.toString()).apply()
+    fun save(rel: String, uri: Uri) {
+        prefs().edit().putString(rel, uri.toString()).apply()
     }
 
-    fun initialUri(kind: String): Uri = DocumentsContract.buildDocumentUri(AUTH, "primary:Android/$kind")
+    fun initialUri(rel: String): Uri = DocumentsContract.buildDocumentUri(AUTH, "primary:$rel")
 
-    fun isValid(kind: String, uri: Uri): Boolean = try {
-        DocumentsContract.getTreeDocumentId(uri) == "primary:Android/$kind"
+    fun isValid(rel: String, uri: Uri): Boolean = try {
+        DocumentsContract.getTreeDocumentId(uri) == "primary:$rel"
     } catch (e: Exception) {
         false
     }
 
-    fun fs(kind: String): Fs? = treeUri(kind)?.let { SafFs(app.contentResolver, it) }
+    /** The deepest grant that covers [path], if any. */
+    fun fsFor(path: String): Fs? {
+        val rel = path.removePrefix(Paths.ROOT + "/")
+        var best: Pair<String, Uri>? = null
+        for ((k, u) in grants()) {
+            if ((rel == k || rel.startsWith("$k/")) && (best == null || k.length > best.first.length)) best = k to u
+        }
+        return best?.let { SafFs(app.contentResolver, it.second) }
+    }
 }
 
 class SafFs(private val cr: ContentResolver, private val tree: Uri) : Fs {
