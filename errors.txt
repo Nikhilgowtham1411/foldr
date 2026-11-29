@@ -1,0 +1,58 @@
+* What went wrong:
+Execution failed for task ':app:compileReleaseAidl'.
+> A failure occurred while executing com.android.build.gradle.tasks.AidlCompile$AidlCompileRunnable
+   > com.android.ide.common.process.ProcessException: Error while executing process /usr/local/lib/android/sdk/build-tools/34.0.0/aidl with arguments {-p/usr/local/lib/android/sdk/platforms/android-35/framework.aidl -o/home/runner/work/foldr/foldr/app/build/generated/aidl_source_output_dir/release/out -I/home/runner/work/foldr/foldr/app/src/main/aidl -I/home/runner/work/foldr/foldr/app/src/release/aidl -I/home/runner/.gradle/caches/8.10.2/transforms/3643b7b9f24b5212b4eaf3bc1097ac51/transformed/core-1.13.1/aidl -I/home/runner/.gradle/caches/8.10.2/transforms/92accc93cd51e7d40b21bc95b2f63cc6/transformed/versionedparcelable-1.1.1/aidl -d/tmp/aidl16163444763276855324.d /home/runner/work/foldr/foldr/app/src/main/aidl/com/nikhil/foldr/IFileService.aidl}
+
+----
+
+Welcome to Gradle 8.10.2!
+
+Here are the highlights of this release:
+ - Support for Java 23
+ - Faster configuration cache
+ - Better configuration cache reports
+
+For more details see https://docs.gradle.org/8.10.2/release-notes.html
+
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.10.2/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preReleaseBuild UP-TO-DATE
+> Task :app:mergeReleaseJniLibFolders
+> Task :app:mergeReleaseNativeLibs
+> Task :app:buildKotlinToolingMetadata
+> Task :app:checkReleaseDuplicateClasses
+
+> Task :app:stripReleaseDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so.
+
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:extractReleaseNativeSymbolTables
+> Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
+> Task :app:generateReleaseResValues
+> Task :app:checkReleaseAarMetadata
+> Task :app:mapReleaseSourceSetPaths
+> Task :app:generateReleaseResources
+
+> Task :app:compileReleaseAidl FAILED
+ERROR: /home/runner/work/foldr/foldr/app/src/main/aidl/com/nikhil/foldr/IFileService.aidl:10.13-18: You must either assign id's to all methods or to none of them.
+
+
+> Task :app:mergeReleaseResources
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run-1795923001897.json
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:compileReleaseAidl'.
+> A failure occurred while executing com.android.build.gradle.tasks.AidlCompile$AidlCompileRunnable
+   > com.android.ide.common.process.ProcessException: Error while executing process /usr/local/lib/android/sdk/build-tools/34.0.0/aidl with arguments {-p/usr/local/lib/android/sdk/platforms/android-35/framework.aidl -o/home/runner/work/foldr/foldr/app/build/generated/aidl_source_output_dir/release/out -I/home/runner/work/foldr/foldr/app/src/main/aidl -I/home/runner/work/foldr/foldr/app/src/release/aidl -I/home/runner/.gradle/caches/8.10.2/transforms/3643b7b9f24b5212b4eaf3bc1097ac51/transformed/core-1.13.1/aidl -I/home/runner/.gradle/caches/8.10.2/transforms/92accc93cd51e7d40b21bc95b2f63cc6/transformed/versionedparcelable-1.1.1/aidl -d/tmp/aidl16163444763276855324.d /home/runner/work/foldr/foldr/app/src/main/aidl/com/nikhil/foldr/IFileService.aidl}
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 1m 20s
+12 actionable tasks: 12 executed
