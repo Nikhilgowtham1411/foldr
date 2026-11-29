@@ -41,7 +41,10 @@ object Saf {
         prefs().edit().putString(rel, uri.toString()).apply()
     }
 
-    fun initialUri(rel: String): Uri = DocumentsContract.buildDocumentUri(AUTH, "primary:$rel")
+    /** Some Android builds honor only one of the two URI forms, so callers alternate. */
+    fun initialUri(rel: String, treeForm: Boolean): Uri =
+        if (treeForm) DocumentsContract.buildTreeDocumentUri(AUTH, "primary:$rel")
+        else DocumentsContract.buildDocumentUri(AUTH, "primary:$rel")
 
     fun isValid(rel: String, uri: Uri): Boolean = try {
         DocumentsContract.getTreeDocumentId(uri) == "primary:$rel"

@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
                 Saf.save(rel, uri)
                 vm.refresh()
             } else {
-                vm.message = "Android didn't allow that folder. Open $rel in the picker and tap 'Use this folder', or use Shizuku."
+                vm.message = "Android refused that folder. Tap Grant access again, or use Shizuku."
             }
         }
     }
@@ -100,9 +100,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var safTries = 0
+
     private fun grantSaf(rel: String) {
         safRel = rel
-        safLauncher.launch(Saf.initialUri(rel))
+        // alternate URI form on every tap: if the picker opens at the storage root, tap again
+        safLauncher.launch(Saf.initialUri(rel, treeForm = safTries++ % 2 == 0))
     }
 
     private fun shizukuAction() {

@@ -433,14 +433,24 @@ private fun AccessCard(path: String, onGrantSaf: (String) -> Unit, onShizuku: ()
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Give Foldr access to this app's folder once. In the picker, tap 'Use this folder', then Allow.",
+            if (Build.VERSION.SDK_INT >= 33) {
+                "Android ${Build.VERSION.RELEASE} often blocks this. Shizuku is the reliable way; Grant access may work on some phones."
+            } else {
+                "Give Foldr access to this app's folder once. In the picker, tap 'Use this folder', then Allow."
+            },
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(20.dp))
-        Button(onClick = { onGrantSaf(grantRel) }, modifier = Modifier.fillMaxWidth()) { Text("Grant access") }
-        Spacer(Modifier.height(10.dp))
-        OutlinedButton(onClick = onShizuku, modifier = Modifier.fillMaxWidth()) { Text("Shizuku: $label") }
+        if (Build.VERSION.SDK_INT >= 33) {
+            Button(onClick = onShizuku, modifier = Modifier.fillMaxWidth()) { Text("Shizuku: $label") }
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(onClick = { onGrantSaf(grantRel) }, modifier = Modifier.fillMaxWidth()) { Text("Grant access") }
+        } else {
+            Button(onClick = { onGrantSaf(grantRel) }, modifier = Modifier.fillMaxWidth()) { Text("Grant access") }
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(onClick = onShizuku, modifier = Modifier.fillMaxWidth()) { Text("Shizuku: $label") }
+        }
         Spacer(Modifier.height(10.dp))
         Text(
             "If 'Use this folder' is greyed out on your phone, Shizuku opens every app folder at once (start it with Wireless debugging).",
