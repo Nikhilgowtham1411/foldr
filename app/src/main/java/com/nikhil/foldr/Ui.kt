@@ -62,6 +62,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -201,9 +203,9 @@ fun FoldrScreen(vm: MainVm, onGrantSaf: (String) -> Unit, onShizuku: () -> Unit)
                                 }
                                 DropdownMenuItem(text = { Text("Compress to zip") }, onClick = {
                                     more = false
-                                    vm.ask("Zip name", vm.defaultZipName()) { vm.compress(it) }
+                                    vm.ask("Compress as", vm.defaultZipName(), hint = "Use .zip, .7z or .tar.gz") { vm.compress(it) }
                                 })
-                                if (single != null && !single.isDir && single.name.lowercase().endsWith(".zip")) {
+                                if (single != null && !single.isDir && Ops.isArchive(single.name)) {
                                     DropdownMenuItem(text = { Text("Extract here") }, onClick = {
                                         more = false
                                         vm.extract(single)
@@ -314,12 +316,29 @@ fun FoldrScreen(vm: MainVm, onGrantSaf: (String) -> Unit, onShizuku: () -> Unit)
         AlertDialog(
             onDismissRequest = { vm.input = null },
             title = { Text(req.title) },
-            text = { OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        singleLine = true,
+                        visualTransformation = if (req.secret) PasswordVisualTransformation() else VisualTransformation.None,
+                    )
+                    if (req.hint != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            req.hint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
-                    val t = text.trim()
+                    val t = if (req.secret) text else text.trim()
                     vm.input = null
-                    if (t.isNotEmpty() && !t.contains('/')) req.action(t)
+                    if (t.isNotEmpty() && (req.secret || !t.contains('/'))) req.action(t)
                 }) { Text("OK") }
             },
             dismissButton = { TextButton(onClick = { vm.input = null }) { Text("Cancel") } },

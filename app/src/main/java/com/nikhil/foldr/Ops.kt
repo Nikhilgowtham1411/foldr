@@ -9,12 +9,27 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.RandomAccessFile
+import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipEntry
+import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import net.sf.sevenzipjbinding.ExtractOperationResult
+import net.sf.sevenzipjbinding.ISequentialOutStream
+import net.sf.sevenzipjbinding.PropID
+import net.sf.sevenzipjbinding.SevenZip
+import net.sf.sevenzipjbinding.SevenZipException
+import net.sf.sevenzipjbinding.impl.RandomAccessFileInStream
+import org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry
+import org.apache.commons.compress.archivers.sevenz.SevenZOutputFile
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import kotlin.coroutines.coroutineContext
 
 enum class Conflict { ASK, REPLACE, KEEP_BOTH, SKIP }
+
+class NeedPassword : IOException("Password required")
 
 object Ops {
     private fun fs(path: String): Fs = Backends.fsFor(path) ?: throw IOException("No access to $path")
@@ -140,7 +155,17 @@ object Ops {
         }
     }
 
-    // ---- zip ----
+    // ---- archives ----
+
+    private val ARCHIVE_EXT = listOf(
+        "zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "tbz2", "tbz", "xz", "txz", "iso", "cab", "arj", "lzh",
+        "lha", "wim", "z", "cpio", "rpm", "deb", "001", "jar", "apk", "xapk", "apks",
+    )
+
+    fun isArchive(name: String): Boolean {
+        val l = name.lowercase()
+        return ARCHIVE_EXT.any { l.endsWith(".$it") }
+    }
 
     private suspend fun addZip(z: ZipOutputStream, sfs: Fs, e: FsEntry, entryName: String, onFile: (String) -> Unit) {
         coroutineContext.ensureActive()
@@ -157,13 +182,91 @@ object Ops {
         }
     }
 
-    suspend fun zip(items: List<FsEntry>, dir: String, zipName: String, onFile: (String) -> Unit) =
+    private suspend fun addTar(t: TarArchiveOutputStream, sfs: Fs, e: FsEntry, entryName: String, onFile: (String) -> Unit) {
+        coroutineContext.ensureActive()
+        if (e.isDir) {
+            val te = TarArchiveEntry("$entryName/")
+            t.putArchiveEntry(te)
+            t.closeArchiveEntry()
+            val kids = sfs.list(e.path) ?: emptyList()
+            for (k in kids) addTar(t, sfs, k, "$entryName/${k.name}", onFile)
+        } else {
+            onFile(e.name)
+            val te = TarArchiveEntry(entryName)
+            te.setSize(e.size)
+            t.putArchiveEntry(te)
+            sfs.input(e.path).use { pump(it, t) }
+            t.closeArchiveEntry()
+        }
+    }
+
+    private suspend fun add7z(o: SevenZOutputFile, sfs: Fs, e: FsEntry, entryName: String, onFile: (String) -> Unit) {
+        coroutineContext.ensureActive()
+        val en = SevenZArchiveEntry()
+        en.setName(entryName)
+        if (e.isDir) {
+            en.setDirectory(true)
+            en.setHasStream(false)
+            o.putArchiveEntry(en)
+            o.closeArchiveEntry()
+            val kids = sfs.list(e.path) ?: emptyList()
+            for (k in kids) add7z(o, sfs, k, "$entryName/${k.name}", onFile)
+        } else {
+            onFile(e.name)
+            en.setDirectory(false)
+            en.setHasStream(e.size > 0)
+            en.setSize(e.size)
+            o.putArchiveEntry(en)
+            if (e.size > 0) {
+                sfs.input(e.path).use { i ->
+                    val buf = ByteArray(256 * 1024)
+                    while (true) {
+                        val n = i.read(buf)
+                        if (n < 0) break
+                        o.write(buf, 0, n)
+                        coroutineContext.ensureActive()
+                    }
+                }
+            }
+            o.closeArchiveEntry()
+        }
+    }
+
+    /** Format comes from the file name: .zip, .7z, .tar.gz / .tgz (anything else becomes .zip). */
+    suspend fun compress(ctx: Context, items: List<FsEntry>, dir: String, nameIn: String, onFile: (String) -> Unit) =
         withContext(Dispatchers.IO) {
+            val l = nameIn.lowercase()
+            val is7z = l.endsWith(".7z")
+            val isTgz = l.endsWith(".tar.gz") || l.endsWith(".tgz")
+            val wanted = if (is7z || isTgz || l.endsWith(".zip")) nameIn else "$nameIn.zip"
             val dfs = fs(dir)
-            val name = if (dfs.stat("$dir/$zipName") != null) unique(dfs, dir, zipName) else zipName
+            val name = if (dfs.stat("$dir/$wanted") != null) unique(dfs, dir, wanted) else wanted
             try {
-                ZipOutputStream(dfs.output(dir, name).buffered()).use { z ->
-                    for (e in items) addZip(z, fs(e.path), e, e.name, onFile)
+                when {
+                    is7z -> {
+                        val tmp = File(ctx.cacheDir, "tmp-${System.nanoTime()}.7z")
+                        try {
+                            SevenZOutputFile(tmp).use { o ->
+                                for (e in items) add7z(o, fs(e.path), e, e.name, onFile)
+                            }
+                            tmp.inputStream().use { i -> dfs.output(dir, name).use { o -> pump(i, o) } }
+                        } finally {
+                            tmp.delete()
+                        }
+                    }
+                    isTgz -> {
+                        val t = TarArchiveOutputStream(GZIPOutputStream(dfs.output(dir, name).buffered()))
+                        t.use {
+                            it.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
+                            it.setBigNumberMode(TarArchiveOutputStream.BIGNUMBER_POSIX)
+                            for (e in items) addTar(it, fs(e.path), e, e.name, onFile)
+                        }
+                    }
+                    else -> {
+                        ZipOutputStream(dfs.output(dir, name).buffered()).use { z ->
+                            for (e in items) addZip(z, fs(e.path), e, e.name, onFile)
+                        }
+                    }
                 }
             } catch (t: Throwable) {
                 try {
@@ -184,20 +287,18 @@ object Ops {
         }
     }
 
-    suspend fun unzip(zip: FsEntry, onFile: (String) -> Unit): String = withContext(Dispatchers.IO) {
-        val sfs = fs(zip.path)
-        val dir = zip.path.substringBeforeLast('/')
-        val dfs = fs(dir)
-        val wanted = zip.name.substringBeforeLast('.', zip.name)
-        val base = if (dfs.stat("$dir/$wanted") != null) unique(dfs, dir, wanted) else wanted
-        if (!dfs.mkdir(dir, base)) throw IOException("Can't create folder $base")
-        val root = "$dir/$base"
-        ZipInputStream(sfs.input(zip.path).buffered()).use { zin ->
+    private fun safeRel(raw: String): String? {
+        val rel = raw.replace('\\', '/').trimStart('/')
+        if (rel.isEmpty() || rel.split('/').any { it == ".." }) return null
+        return rel
+    }
+
+    private suspend fun extractJavaZip(zipFile: File, dfs: Fs, root: String, onFile: (String) -> Unit) {
+        ZipInputStream(zipFile.inputStream().buffered()).use { zin ->
             while (true) {
-                ensureActive()
+                coroutineContext.ensureActive()
                 val ze = zin.nextEntry ?: break
-                val rel = ze.name.replace('\\', '/').trimStart('/')
-                if (rel.isEmpty() || rel.split('/').any { it == ".." }) continue
+                val rel = safeRel(ze.name) ?: continue
                 if (ze.isDirectory) {
                     mkdirs(dfs, root, rel.trimEnd('/'))
                     continue
@@ -210,8 +311,126 @@ object Ops {
                 dfs.output(outDir, fname).use { o -> pump(zin, o) }
             }
         }
-        root
     }
+
+    private suspend fun extractNative(archive: File, dfs: Fs, root: String, pwd: String?, onFile: (String) -> Unit) {
+        RandomAccessFile(archive, "r").use { raf ->
+            val stream = RandomAccessFileInStream(raf)
+            val arc = try {
+                if (pwd == null) SevenZip.openInArchive(null, stream) else SevenZip.openInArchive(null, stream, pwd)
+            } catch (e: SevenZipException) {
+                if (pwd == null) throw NeedPassword() else throw IOException("Wrong password or unsupported archive")
+            }
+            try {
+                val n = arc.numberOfItems
+                for (i in 0 until n) {
+                    coroutineContext.ensureActive()
+                    val raw = arc.getProperty(i, PropID.PATH) as? String ?: continue
+                    val rel = safeRel(raw) ?: continue
+                    val isDir = (arc.getProperty(i, PropID.IS_FOLDER) as? Boolean) ?: false
+                    if (isDir) {
+                        mkdirs(dfs, root, rel.trimEnd('/'))
+                        continue
+                    }
+                    val parentRel = rel.substringBeforeLast('/', "")
+                    if (parentRel.isNotEmpty()) mkdirs(dfs, root, parentRel)
+                    val fname = rel.substringAfterLast('/')
+                    onFile(fname)
+                    val outDir = if (parentRel.isEmpty()) root else "$root/$parentRel"
+                    val out = dfs.output(outDir, fname)
+                    val sink = ISequentialOutStream { data ->
+                        out.write(data)
+                        data.size
+                    }
+                    val res = try {
+                        if (pwd == null) arc.extractSlow(i, sink) else arc.extractSlow(i, sink, pwd)
+                    } finally {
+                        out.close()
+                    }
+                    if (res != ExtractOperationResult.OK) {
+                        if (pwd == null &&
+                            (res == ExtractOperationResult.WRONG_PASSWORD || res == ExtractOperationResult.DATAERROR)
+                        ) {
+                            throw NeedPassword()
+                        }
+                        if (res == ExtractOperationResult.WRONG_PASSWORD) throw IOException("Wrong password")
+                        throw IOException("Extract failed ($res) for $fname")
+                    }
+                }
+            } finally {
+                try {
+                    arc.close()
+                } catch (x: Throwable) {
+                    // ignore
+                }
+            }
+        }
+    }
+
+    /** Extracts any supported archive into a new folder next to it. Throws [NeedPassword] if one is needed. */
+    suspend fun extract(ctx: Context, e: FsEntry, pwd: String?, onFile: (String) -> Unit): String =
+        withContext(Dispatchers.IO) {
+            val sfs = fs(e.path)
+            val dir = e.path.substringBeforeLast('/')
+            val dfs = fs(dir)
+            val lower = e.name.lowercase()
+            val stripped = when {
+                lower.endsWith(".tar.gz") || lower.endsWith(".tar.bz2") || lower.endsWith(".tar.xz") ->
+                    e.name.substringBeforeLast('.').substringBeforeLast('.')
+                else -> e.name.substringBeforeLast('.', e.name)
+            }.ifEmpty { "extracted" }
+            val base = if (dfs.stat("$dir/$stripped") != null) unique(dfs, dir, stripped) else stripped
+            if (!dfs.mkdir(dir, base)) throw IOException("Can't create folder $base")
+            val root = "$dir/$base"
+
+            val tmpDir = File(ctx.cacheDir, "arc").apply { mkdirs() }
+            val local: File
+            var isTemp = false
+            if (sfs === LocalFs) {
+                local = File(e.path)
+            } else {
+                local = File(tmpDir, "src-${System.nanoTime()}")
+                isTemp = true
+                sfs.input(e.path).use { i -> local.outputStream().use { o -> pump(i, o) } }
+            }
+            try {
+                var done = false
+                if (pwd == null && lower.endsWith(".zip")) {
+                    try {
+                        extractJavaZip(local, dfs, root, onFile)
+                        done = true
+                    } catch (z: ZipException) {
+                        // encrypted or unusual zip: let 7-Zip handle it
+                        dfs.delete(root)
+                        dfs.mkdir(dir, base)
+                    }
+                }
+                if (!done) extractNative(local, dfs, root, pwd, onFile)
+
+                // .tar.gz / .tar.bz2 / .tar.xz: the first pass only strips the compression layer
+                val kids = dfs.list(root)
+                if (kids != null && kids.size == 1 && !kids[0].isDir && kids[0].name.lowercase().endsWith(".tar")) {
+                    val tarLocal = File(tmpDir, "tar-${System.nanoTime()}")
+                    try {
+                        dfs.input(kids[0].path).use { i -> tarLocal.outputStream().use { o -> pump(i, o) } }
+                        extractNative(tarLocal, dfs, root, null, onFile)
+                        dfs.delete(kids[0].path)
+                    } finally {
+                        tarLocal.delete()
+                    }
+                }
+                root
+            } catch (t: Throwable) {
+                try {
+                    dfs.delete(root)
+                } catch (x: Throwable) {
+                    // ignore
+                }
+                throw t
+            } finally {
+                if (isTemp) local.delete()
+            }
+        }
 
     /** A real java.io.File for [e] (copied into cache when it lives in a locked folder). */
     fun localFile(ctx: Context, e: FsEntry): File {

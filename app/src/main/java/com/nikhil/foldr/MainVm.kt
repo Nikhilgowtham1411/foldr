@@ -17,7 +17,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-class InputReq(val title: String, val initial: String, val action: (String) -> Unit)
+class InputReq(
+    val title: String,
+    val initial: String,
+    val secret: Boolean,
+    val hint: String?,
+    val action: (String) -> Unit,
+)
 
 class MainVm(app: Application) : AndroidViewModel(app) {
     val volumes: List<Pair<String, String>> = Backends.volumes(app)
@@ -211,16 +217,21 @@ class MainVm(app: Application) : AndroidViewModel(app) {
         val items = selectedEntries()
         selected = emptySet()
         run("Compressing") {
-            Ops.zip(items, p, name) { busyFile = it }
+            Ops.compress(getApplication(), items, p, name) { busyFile = it }
             null
         }
     }
 
-    fun extract(e: FsEntry) {
+    fun extract(e: FsEntry, pwd: String? = null) {
         selected = emptySet()
         run("Extracting") {
-            Ops.unzip(e) { busyFile = it }
-            null
+            try {
+                Ops.extract(getApplication(), e, pwd) { busyFile = it }
+                null
+            } catch (np: NeedPassword) {
+                ask("Password for ${e.name}", "", secret = true) { extract(e, it) }
+                null
+            }
         }
     }
 
@@ -241,8 +252,14 @@ class MainVm(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun ask(title: String, initial: String, action: (String) -> Unit) {
-        input = InputReq(title, initial, action)
+    fun ask(
+        title: String,
+        initial: String,
+        secret: Boolean = false,
+        hint: String? = null,
+        action: (String) -> Unit,
+    ) {
+        input = InputReq(title, initial, secret, hint, action)
     }
 
     // ---- helpers for the UI ----
